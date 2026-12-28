@@ -3,7 +3,7 @@ import mysql.connector
 from mysql.connector import Error
 from dotenv import load_dotenv
 from datetime import date
-
+from gerenciador_financeiro import installments
 
 from gerenciador_financeiro.models import Gasto, Investimento, Receita
 
@@ -186,23 +186,144 @@ def search_assets(term: str = "", limit: int = 20) -> list[str]:
         with con.cursor(buffered=True) as cursor:
             cleaned = term.strip().upper()
             safe_limit = max(1, int(limit))
+
             if cleaned:
-                
-                cursor.execute("""
-                                SELECT DISTINCT ativo FROM receitas 
-                                WHERE ativo like %s
-                                ORDER BY ativo
-                                limit %s
-                            """,
-                            (f"%{cleaned}%", safe_limit),)
+                cursor.execute(
+                    """
+                    SELECT DISTINCT ativo
+                    FROM receitas
+                    WHERE UPPER(ativo) LIKE %s
+                    ORDER BY ativo
+                    LIMIT %s
+                    """,
+                    (f"%{cleaned}%", safe_limit),
+                )
             else:
-                cursor.execute("""
-                                SELECT DISTINCT ativo FROM receitas 
-                                ORDER BY ativo
-                                limit %s
-                            """,
-                            (safe_limit,),)
-        rows = cursor.fetchall()
-        return [row[0] for row in rows if row[0]]
+                cursor.execute(
+                    """
+                    SELECT DISTINCT ativo
+                    FROM receitas
+                    ORDER BY ativo
+                    LIMIT %s
+                    """,
+                    (safe_limit,),
+                )
+
+            if not cursor.with_rows:
+                return []
+
+            rows = cursor.fetchall()
+            return [row[0] for row in rows if row and row[0]]
+    finally:
+        con.close()
+        
+def search_assets_investiment(term: str = "", limit: int = 20) -> list[str]:
+    con = get_connection()
+    try:
+        with con.cursor(buffered=True) as cursor:
+            cleaned = term.strip().upper()
+            safe_limit = max(1, int(limit))
+
+            if cleaned:
+                cursor.execute(
+                    """
+                    SELECT DISTINCT ativo
+                    FROM investimentos
+                    WHERE UPPER(ativo) LIKE %s
+                    ORDER BY ativo
+                    LIMIT %s
+                    """,
+                    (f"%{cleaned}%", safe_limit),
+                )
+            else:
+                cursor.execute(
+                    """
+                    SELECT DISTINCT ativo
+                    FROM investimentos
+                    ORDER BY ativo
+                    LIMIT %s
+                    """,
+                    (safe_limit,),
+                )
+
+            if not cursor.with_rows:
+                return []
+
+            rows = cursor.fetchall()
+            return [row[0] for row in rows if row and row[0]]
+    finally:
+        con.close()
+           
+def search_categoria(term: str = '', limit: int = 20) -> list[str]:
+    con = get_connection()
+    try:
+        with con.cursor(buffered=True) as cursor:
+            cleaned = term.strip()
+            safe_limit = max(1, int(limit))
+            if cleaned:
+                cursor.execute(
+                    """
+                    SELECT DISTINCT categoria
+                    FROM gastos
+                    WHERE categoria LIKE %s
+                    ORDER BY categoria
+                    LIMIT %s
+                    """,
+                    (f"%{cleaned}%", safe_limit),
+                )
+            else:
+                cursor.execute(
+                    """
+                    SELECT DISTINCT categoria
+                    FROM gastos
+                    ORDER BY categoria
+                    LIMIT %s
+                    """,
+                    (safe_limit,),
+                )
+            
+            if not cursor.with_rows:
+                return []
+            
+            rows = cursor.fetchall()
+            return [row[0] for row in rows if row and row[0]]
+    finally:
+        con.close()
+        
+
+def insert_expense_installments(
+    first_date: date,
+    description: str,
+    category: str,
+    total_amount: float,
+    num_installments: int,
+) -> int:
+    installments_build = installments.build_installments(total_amount, num_installments, first_date)
+    clean_desc = description.strip()
+    clean_cat = category.strip()
+
+    sql = """
+        INSERT INTO gastos (data, descricao, categoria, valor)
+        VALUES (%s, %s, %s, %s)
+    """
+    params = [
+        (
+            due_date,
+            f"{clean_desc} ({idx}/{total_n})" if total_n > 1 else clean_desc,
+            clean_cat,
+            amount,
+        )
+        for due_date, idx, total_n, amount in installments_build
+    ]
+
+    con = get_connection()
+    try:
+        with con.cursor() as cursor:
+            cursor.executemany(sql, params)
+        con.commit()
+        return len(params)
+    except Exception:
+        con.rollback()
+        raise
     finally:
         con.close()
